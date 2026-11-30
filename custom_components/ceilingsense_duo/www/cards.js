@@ -83,6 +83,11 @@ class CeilingSenseSettings extends HTMLElement {
   setConfig(config) {this.config=config;}
   set hass(value) {
     this.ha=value;
+    if (this.enableInput && this.enableId) {
+      const state = value.states[this.enableId]?.state;
+      this.enableInput.disabled = !["on","off"].includes(state);
+      this.enableInput.checked = state === "on";
+    }
     if(this.config && value.user.is_admin && !this.loaded) {this.loaded=true;this.render();}
   }
   call(op,data={}) {return this.ha.callWS({type:"ceilingsense_duo/control",op,entry:this.config.entry,data});}
@@ -110,6 +115,7 @@ class CeilingSenseSettings extends HTMLElement {
       }));
       const lights=section("Lighting and scenes");
       const enabled=input("checkbox");enabled.checked=prefs.enabled;
+      this.enableInput = enabled; this.enableId = info.automation_entity;
       lights.append(label("Enable this device’s lighting automation",enabled));
       enabled.onchange=()=>this.perform(async()=>{
         const desired=enabled.checked;enabled.checked=!desired;

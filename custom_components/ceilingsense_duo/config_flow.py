@@ -7,9 +7,15 @@ class CeilingSenseFlow(config_entries.ConfigFlow, domain="ceilingsense_duo"):
 
     async def async_step_user(self, user_input=None):
         errors = {}
+        helper_picker = selector.EntitySelector(selector.EntitySelectorConfig(domain="input_boolean"))
         if user_input:
             device = dr.async_get(self.hass).async_get(user_input["device"])
-            if device and any(
+            helper = user_input.get("automation_helper")
+            if helper and (not helper.startswith("input_boolean.") or self.hass.states.get(helper) is None):
+                errors["base"] = "missing_helper"
+            elif helper and any(e.data.get("automation_helper") == helper for e in self._async_current_entries()):
+                errors["base"] = "used_helper"
+            elif device and any(
                 native and native.domain in ("matter","bthome")
                 for ident in device.config_entries
                 for native in [self.hass.config_entries.async_get_entry(ident)]
@@ -17,6 +23,7 @@ class CeilingSenseFlow(config_entries.ConfigFlow, domain="ceilingsense_duo"):
                 await self.async_set_unique_id(device.id)
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(title=device.name_by_user or device.name or "CeilingSense Duo", data=user_input)
-            errors["base"] = "missing_device"
+            errors.setdefault("base", "missing_device")
         schema = {vol.Required("device"): selector.DeviceSelector(selector.DeviceSelectorConfig(filter=[{"integration":"matter"},{"integration":"bthome"}]))}
+        schema[vol.Optional("automation_helper")] = helper_picker
         return self.async_show_form(step_id="user", data_schema=vol.Schema(schema), errors=errors)

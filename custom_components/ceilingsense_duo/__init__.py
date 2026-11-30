@@ -14,6 +14,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from .runtime import Radar
 
 DOMAIN = "ceilingsense_duo"
@@ -42,7 +43,31 @@ class Unit:
 
     @property
     def prefs(self):
-        return {**DEFAULT,**self.entry.data.get("prefs",{})}
+        prefs = {**DEFAULT, **self.entry.data.get("prefs", {})}
+        helper = self.entry.data.get("automation_helper")
+        if helper:
+            prefs["enabled"] = self.hass.states.is_state(helper, "on")
+        return prefs
+
+    @property
+    def automation_entity(self):
+        if helper := self.entry.data.get("automation_helper"):
+            return helper
+        return er.async_get(self.hass).async_get_entity_id("switch", DOMAIN, self.entry.entry_id + "-lighting-automation")
+
+    @callback
+    def enabled_changed(self, event=None):
+        self.cancel()
+        self.last = None
+        async_dispatcher_send(self.hass, f"{DOMAIN}_enabled_{self.entry.entry_id}")
+
+    async def set_enabled(self, enabled):
+        if helper := self.entry.data.get("automation_helper"):
+            await self.hass.services.async_call("input_boolean", "turn_on" if enabled else "turn_off",
+                                                {"entity_id": helper}, blocking=True)
+        elif self.prefs["enabled"] != enabled:
+            self.persist(prefs={**self.prefs, "enabled": enabled})
+            self.enabled_changed()
 
     @property
     def mapped(self):
@@ -121,12 +146,14 @@ async def async_setup_entry(hass,entry):
     radar=await hass.async_add_executor_job(Radar,path)
     unit=Unit(hass,entry,radar)
     hass.data[DOMAIN][entry.entry_id]=unit
+    if helper := entry.data.get("automation_helper"):
+        entry.async_on_unload(async_track_state_change_event(hass, [helper], unit.enabled_changed))
     unit.worker=entry.async_create_background_task(hass,unit.monitor(),"CeilingSense occupancy")
-    await hass.config_entries.async_forward_entry_setups(entry,["sensor"])
+    await hass.config_entries.async_forward_entry_setups(entry,["sensor","switch"])
     return True
 
 async def async_unload_entry(hass,entry):
-    if not await hass.config_entries.async_unload_platforms(entry,["sensor"]):return False
+    if not await hass.config_entries.async_unload_platforms(entry,["sensor","switch"]):return False
     unit=hass.data[DOMAIN].pop(entry.entry_id)
     unit.cancel()
     unit.worker.cancel()
@@ -154,6 +181,9 @@ async def seed_dashboard(unit):
             cards = [{"type": "custom:ceilingsense-readings", "entry": unit.entry.entry_id,
                       "device": unit.entry.data["device"], "title": title,
                       "entities": entities(unit.hass, unit.entry)}]
+            if unit.automation_entity:
+                cards.insert(0, {"type": "tile", "entity": unit.automation_entity, "name": "Presence lighting",
+                                 "tap_action": {"action": "toggle"}})
             await dashboard.async_save({"views": [{"title": title, "path": "overview", "cards": cards}]})
         return {"path": "/" + path + "/overview"}
 
@@ -163,7 +193,7 @@ def info(unit):
     readings={sensor.kind:{"raw":native_source(unit.hass,unit.entry,sensor.kind),"corrected":sensor.entity_id}
               for sensor in getattr(unit,"calibrated",[])}
     d=unit.entry.data
-    return dict(readings=readings,dashboard=dashboard_path(unit),id=unit.entry.entry_id,name=unit.entry.title,device=d["device"],model=d.get("model"),
+    return dict(automation_entity=unit.automation_entity,readings=readings,dashboard=dashboard_path(unit),id=unit.entry.entry_id,name=unit.entry.title,device=d["device"],model=d.get("model"),
                 mode=d.get("mode"),linked=hasattr(unit.radar,"cipher"),mapped=unit.mapped,entities=entities(unit.hass,unit.entry),
                 presence=d.get("presence"),offsets=d.get("offsets",{}),enabled=unit.prefs["enabled"])
 
@@ -213,7 +243,8 @@ async def command(hass,connection,msg):
             elif op=="preferences":result=unit.prefs
             elif op=="enable":
                 if type(data["enabled"])!=bool:raise ValueError("Invalid enabled state")
-                unit.cancel();unit.persist(prefs={**unit.prefs,"enabled":data["enabled"]});unit.last=None;result=unit.prefs
+                await unit.set_enabled(data["enabled"])
+                result=unit.prefs
             elif op=="source":
                 if data["entity"] not in entities(hass,unit.entry) or not data["entity"].startswith("binary_sensor."):raise ValueError("Select a binary sensor from this device")
                 unit.persist(presence=data["entity"]);result=info(unit)

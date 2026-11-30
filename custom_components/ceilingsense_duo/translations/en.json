@@ -1,1 +1,22 @@
-{"config":{"step":{"user":{"title":"Link your ceiling sensor","description":"Pair it with Matter or BTHome first. Select that device to create its own dashboard.","data":{"device":"Ceiling sensor"}}},"error":{"missing_device":"That device was removed. Select the paired sensor again."},"abort":{"already_configured":"This sensor already has a CeilingSense entry."}}}
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Link your ceiling sensor",
+        "description": "Select your paired Matter or BTHome sensor. If the room already has a presence-lighting toggle on your wall tablet or in Apple Home, select that helper to keep its scene assignments. Otherwise CeilingSense creates a switch for this room.",
+        "data": {
+          "device": "Ceiling sensor",
+          "automation_helper": "Existing presence-lighting toggle (optional)"
+        }
+      }
+    },
+    "error": {
+      "missing_device": "That device was removed. Select the paired sensor again.",
+      "missing_helper": "Choose an existing toggle helper.",
+      "used_helper": "Another CeilingSense room already uses this toggle."
+    },
+    "abort": {
+      "already_configured": "This sensor already has a CeilingSense entry."
+    }
+  }
+}
