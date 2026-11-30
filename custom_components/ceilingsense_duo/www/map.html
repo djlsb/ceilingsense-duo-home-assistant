@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark"><title>CeilingSense detection map</title>
+<style>
+:root{font:16px/1.45 system-ui,sans-serif;color:#edf5f1;background:#101b20;color-scheme:dark}*{box-sizing:border-box}body{margin:0}main{max-width:760px;margin:auto;padding:16px 16px max(28px,env(safe-area-inset-bottom))}h1{font-size:clamp(1.6rem,5vw,2.1rem);letter-spacing:-.04em;margin:0}p{margin:.4rem 0;color:#bfd1d0}.status{display:flex;align-items:center;gap:.5rem;margin:.3rem 0 1rem}.dot{width:10px;height:10px;border-radius:50%;background:#c29a63}.online{background:#87dfc8}section{background:#192a30;border-radius:14px;padding:14px;margin:.75rem 0}h2{font-size:1.14rem;margin:0}.buttons,.legend,.facts{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:10px}button,input{font:inherit}button{border:0;border-radius:9px;padding:11px 16px;min-height:46px;background:#a1e8d1;color:#123a30;font-weight:650;cursor:pointer}button.secondary{background:#30484e;color:#e4efed}button:disabled{opacity:.42;cursor:default}.facts{justify-content:space-between;font-size:.9rem;color:#d5e4e1}.legend{font-size:.79rem;color:#c2d3d3}.legend span{display:flex;align-items:center;gap:5px}.swatch{width:18px;height:3px;background:#75dfbd}.amber{background:#ffc577}.excluded{background:#f79aa8}.point{background:white;border-radius:50%;width:8px;height:8px}svg{width:100%;display:block;background:#122127;border-radius:8px;touch-action:manipulation}svg text{font:14px system-ui;fill:#aabfc0}#status,#message{min-height:1.45em}#message{font-weight:550;color:#ffda9f}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}input{width:100%;padding:8px;border:1px solid #607d80;border-radius:6px;background:#15252a}label{font-size:.83rem;color:#c5d8d6}details{margin:1rem 0}summary{cursor:pointer;min-height:42px}small{color:#b5ccca}button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #ffc577;outline-offset:3px}
+[hidden]{display:none!important}.row{padding:10px 0;border-bottom:1px solid #395055;display:flex;align-items:center;gap:6px}.row strong{flex:1;min-width:0;overflow-wrap:anywhere}.row small{display:block;font-weight:450}.row button{padding:10px;font-size:.88rem}.check{display:flex;align-items:center;gap:10px;font-size:1rem;margin:10px 0}.check input{width:20px;height:20px}a{color:#a1e8d1}#name{margin-top:4px}#editor h2{margin-bottom:8px}
+</style></head><body><main>
+<h1>Detection map</h1><div class="status"><i id="dot" class="dot"></i><span id="status">Connecting to the radar…</span></div>
+<svg id="map" viewBox="0 0 500 281" role="img" aria-label="Radar positions in metres. Tap two opposite corners to draw manually.">
+<defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M-2 2L2 -2M0 8L8 0M6 10L10 6" stroke="#f79aa8" stroke-opacity=".45"/></pattern><pattern id="grid" x="34" y="10" width="37" height="37" patternUnits="userSpaceOnUse"><path d="M37 0H0V37" fill="none" stroke="#496168" stroke-width="1"/></pattern></defs>
+<rect x="34" y="10" width="444" height="222" fill="url(#grid)" stroke="#536c70"/><g id="labels"></g>
+<g id="stored"></g>
+<rect id="preview" fill="#ffc577" fill-opacity=".14" stroke="#ffc577" stroke-dasharray="6 4" stroke-width="2" visibility="hidden"/>
+<g id="dots"></g><circle id="pin" r="5" fill="#ffc577" visibility="hidden"/><path d="M256 225l-6 10h12z" fill="#e1ebe8"/></svg>
+<div class="legend"><span><i class="swatch"></i>Detection</span><span><i class="swatch excluded"></i>Excluded</span><span><i class="swatch amber"></i>Preview</span><span><i class="point"></i>Tracked target</span></div>
+<div class="facts"><span id="presence">Occupancy · —</span><span id="still">LD2410C · —</span></div>
+<section><h2>Detection zones</h2><div id="list"></div><div class="buttons"><button id="add" disabled>Add detection zone</button></div></section>
+<section><h2>Exclusion zones</h2><p>Ignore targets in these areas, even where they overlap a detection zone. Other targets can still turn on the lights.</p><div id="exclusionList"></div><div class="buttons"><button id="addExclusion" class="secondary" disabled>Add exclusion zone</button></div></section>
+<section id="editor" hidden><h2 id="step"></h2><label>Zone name<input id="name" maxlength="40" autocomplete="off"></label>
+<label class="check" id="lightsLabel"><input id="lights" type="checkbox">Use for zone lighting</label>
+<p id="hint"></p><div class="buttons"><button id="capture">Mark first corner</button><button id="save">Save zone</button><button id="cancel" class="secondary">Cancel</button></div>
+<details><summary>Adjust edges in metres</summary><div class="fields">
+<label>Left X<input id="x1" type="number" step=".01"></label><label>Right X<input id="x2" type="number" step=".01"></label>
+<label>Near Y<input id="y1" type="number" step=".01"></label><label>Far Y<input id="y2" type="number" step=".01"></label></div></details></section>
+<section id="deleteBox" hidden><h2 id="delTitle"></h2><p id="deleteHint"></p><div class="buttons"><button id="confirmDelete">Delete zone</button><button id="keep" class="secondary">Keep zone</button></div></section>
+<div id="message" role="status"></div>
+</main><script>
+'use strict';
+const $=id=>document.getElementById(id),fields=['x1','y1','x2','y2'].map($);
+const colors=['#75dfbd','#77bfff','#dca9fb','#f1b695','#b6ce86','#f49db6'];
+const circular=new URLSearchParams(location.search).get('radar')==='ld2460';
+const minY=circular?-6000:0, originY=circular?121:232, yScale=circular ? .0185 : .037;
+const px=x=>256+.037*x,py=y=>originY-yScale*y;
+if(circular)document.querySelector('#map > path').setAttribute('d','M256 115l-6 10h12z');
+let state={},edit=null,deleting=null,first=null,draft=null,samples=[],lastSeq=null,pending=false,reading=false;
+function msg(text){$('message').textContent=text}
+function valid(r){return r?.length===4&&r.every(Number.isInteger)&&-6000<=r[0]&&r[0]<r[2]&&r[2]<=6000&&minY<=r[1]&&r[1]<r[3]&&r[3]<=6000}
+function shape(tag,attrs,parent){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);parent.append(e);return e}
+function rect(e,r){e.setAttribute('visibility',valid(r)?'visible':'hidden');if(valid(r))for(const [k,v] of Object.entries({x:px(r[0]),y:py(r[3]),width:(r[2]-r[0])*.037,height:(r[3]-r[1])*yScale}))e.setAttribute(k,v)}
+for(let n=-6;n<=6;n+=2)shape('text',{x:px(n*1000),y:255,'text-anchor':'middle'},$('labels')).textContent=n+'m';
+for(let n=minY/1000;n<=6;n+=2)shape('text',{x:29,y:py(n*1000)+5,'text-anchor':'end'},$('labels')).textContent=n+'m';
+function coords(r){fields.forEach((f,i)=>f.value=valid(r)?r[i]/1000:'')}
+function button(text,action,label){const b=document.createElement('button');b.className='secondary';b.textContent=text;b.setAttribute('aria-label',label);b.onclick=action;return b}
+function openEditor(z,kind){deleting=null;first=null;edit={id:z?.id??null,kind,revision:state.revision};draft=z?.rect?.slice()??null;$('name').value=z?.name??'';$('lights').checked=z?.lights??false;coords(draft);msg('');render();$('editor').scrollIntoView({block:'nearest'})}
+function closeEditor(){edit=deleting=first=draft=null;msg('');render()}
+function stable(){
+ if(samples.length!==3)return null;
+ const center=[0,1].map(i=>samples.map(p=>p[i]).sort((a,b)=>a-b)[1]);
+ return samples.every(p=>Math.hypot(p[0]-center[0],p[1]-center[1])<=350)?center:null;
+}
+function mark(p){if(!edit||pending||!p)return;if(!first){first=p;msg('First corner marked.');render();return}
+ const r=[Math.min(p[0],first[0]),Math.min(p[1],first[1]),Math.max(p[0],first[0]),Math.max(p[1],first[1])];
+ if(!valid(r)){msg('Choose a corner diagonally across from the first.');return}
+ first=null;draft=r;coords(r);msg('Review the amber outline, then save.');render()}
+let lastLayout='';
+function render(){
+ const zones=state.zones??[],online=state.online,locked=pending||!!edit||!!deleting;
+ $('status').textContent=online?'Live · '+state.targets.length+' tracked':'Waiting for the sensor over Thread…';$('dot').classList.toggle('online',!!online);
+ $('presence').textContent='Zone lighting · '+(!online?'—':zones.some(z=>z.lights&&state.active.includes(z.id))?'occupied':'clear');$('still').hidden=new URLSearchParams(location.search).get('still')==='0';$('still').textContent='LD2410C · '+(!online?'—':state.hold?'presence':'clear')+(online?(state.hold_seconds?' · hold up to '+state.hold_seconds+' s':' · monitoring only'):'');
+ const exclusions=state.exclusions??[];
+ const layout=JSON.stringify([zones,exclusions,locked]);
+ if(layout!==lastLayout){
+   lastLayout=layout;$('stored').replaceChildren();
+   for(const [kind,entries,list] of [['detection',zones,$('list')],['exclusion',exclusions,$('exclusionList')]]){
+     list.replaceChildren();
+     if(!entries.length)list.textContent=state.revision?'No saved '+kind+' zones.':'Loading…';
+     entries.forEach((z,i)=>{
+       const excluded=kind==='exclusion',color=excluded?'#f79aa8':colors[i%colors.length];
+       const row=document.createElement('div');row.className='row';
+       const title=document.createElement('strong');title.textContent=z.name;title.style.color=color;
+       const info=document.createElement('small');info.id='z-'+z.id;title.append(info);
+       const e=button('Edit',()=>openEditor(z,kind),'Edit '+kind+' zone '+z.name);
+       const d=button('Delete',()=>{deleting={...z,kind,revision:state.revision};msg('');render();$('deleteBox').scrollIntoView({block:'nearest'})},'Delete '+kind+' zone '+z.name);
+       e.disabled=d.disabled=locked;row.append(title,e,d);list.append(row);
+       rect(shape('rect',{fill:excluded?'url(#hatch)':color,'fill-opacity':excluded?1:.1,stroke:color,'stroke-width':2,'stroke-dasharray':excluded?'5 3':'none'},$('stored')),z.rect);
+     });
+   }
+ }
+ for(const z of zones)$('z-'+z.id).textContent=(online?(state.active.includes(z.id)?'Occupied':'Clear'):'Offline')+(z.lights?' · Selected lights':'');
+ for(const z of exclusions){
+   const count=online?state.targets.filter(([x,y])=>x>=z.rect[0]&&x<=z.rect[2]&&y>=z.rect[1]&&y<=z.rect[3]).length:0;
+   $('z-'+z.id).textContent=online?(count===1?'1 target ignored':count+' targets ignored'):'Offline';
+ }
+ $('add').disabled=locked||!state.revision||zones.length>=16;
+ $('addExclusion').disabled=locked||!state.revision||exclusions.length>=16;
+ $('editor').hidden=!edit;$('deleteBox').hidden=!deleting;
+ if(deleting){$('delTitle').textContent='Delete “'+deleting.name+'”?';$('deleteHint').textContent=deleting.kind==='exclusion'?'Targets here can trigger overlapping detection zones again.':'The dashboard and its lighting rules will stop using this zone.';$('confirmDelete').disabled=pending||deleting.revision!==state.revision}
+ if(edit){$('step').textContent=(edit.id?'Edit ':'Add ')+edit.kind+' zone';$('lightsLabel').hidden=edit.kind==='exclusion';$('save').textContent='Save '+edit.kind+' zone';$('capture').textContent=first?'Mark opposite corner':'Mark first corner';
+ $('capture').disabled=pending||!online||!stable();$('save').disabled=pending||!!first||!valid(draft)||!$('name').value.trim()||edit.revision!==state.revision;
+ $('hint').textContent=first?'Walk diagonally to the opposite corner, or tap it on the map.':'Stand at a corner for three steady readings, or tap two corners on the map.';}
+ if((edit||deleting)&& (edit||deleting).revision!==state.revision)msg('Zones changed on another screen. Cancel and reopen to use the latest version.');
+ rect($('preview'),draft);$('pin').setAttribute('visibility',first?'visible':'hidden');if(first){$('pin').setAttribute('cx',px(first[0]));$('pin').setAttribute('cy',py(first[1]))}
+ $('dots').replaceChildren();for(const [x,y] of online?(state.targets??[]):[])if(x>=-6000&&x<=6000&&y>=minY&&y<=6000)shape('circle',{cx:px(x),cy:py(y),r:5,fill:'white',stroke:'#164436'},$('dots'))
+}
+$('add').onclick=()=>openEditor(null,'detection');$('addExclusion').onclick=()=>openEditor(null,'exclusion');$('cancel').onclick=$('keep').onclick=closeEditor;
+$('capture').onclick=()=>mark(stable());$('name').oninput=render;
+$('map').onclick=e=>{if(!edit||pending)return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('map').getScreenCTM().inverse());if(p.x>=34&&p.x<=478&&p.y>=10&&p.y<=232)mark([Math.round((p.x-256)/.037/50)*50,Math.round((originY-p.y)/yScale/50)*50])};
+for(const f of fields)f.oninput=()=>{first=null;draft=fields.map(v=>v.value===''?NaN:Math.round(Number(v.value)*1000));render()};
+async function api(url,opts) {
+ if(!window.radarCall) throw Error("Waiting for Home Assistant");
+ return window.radarCall(url,opts ? JSON.parse(opts.body) : {});
+}
+function accept(s){state=s;if(!s.online||s.targets.length!==1)samples=[];else if(s.seq!==lastSeq){if(lastSeq!==null&&s.seq-lastSeq>2)samples=[];samples.push(s.targets[0]);samples=samples.slice(-3)}lastSeq=s.seq;render()}
+let generation=0;
+async function poll(){if(pending||reading||document.hidden)return;const g=generation;reading=true;try{const s=await api('zones');if(g===generation)accept(s)}catch{if(g===generation){state.online=false;samples=[];render()}}finally{reading=false}}
+async function change(body){if(pending)return;pending=true;generation++;render();try{const s=await api('zones/change',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});edit=deleting=first=draft=null;accept(s);msg(body.action==='delete'?'Zone deleted.':'Zone saved in Home Assistant.')}
+ catch(e){msg(e.message)}finally{pending=false;render();poll()}}
+$('save').onclick=()=>change({...edit,action:'save',rect:draft,name:$('name').value.trim(),lights:$('lights').checked});
+$('confirmDelete').onclick=()=>change({id:deleting.id,kind:deleting.kind,revision:deleting.revision,action:'delete'});
+document.addEventListener('visibilitychange',()=>{samples=[];if(!document.hidden)poll()});setInterval(poll,300);render();poll();
+</script></body></html>

@@ -1,0 +1,19 @@
+{
+  "domain": "ceilingsense_duo",
+  "name": "DJLsb CeilingSense Duo",
+  "version": "0.1.0",
+  "codeowners": [
+    "@djlsb"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "panel_custom",
+    "lovelace",
+    "http"
+  ],
+  "documentation": "https://djlsbusa.com/smart-home/ceilingsense-duo/",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/djlsb/ceilingsense-duo-home-assistant/issues"
+}

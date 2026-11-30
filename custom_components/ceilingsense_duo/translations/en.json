@@ -1,0 +1,1 @@
+{"config":{"step":{"user":{"title":"Link your ceiling sensor","description":"Pair it with Matter or BTHome first. Select that device to create its own dashboard.","data":{"device":"Ceiling sensor"}}},"error":{"missing_device":"That device was removed. Select the paired sensor again."},"abort":{"already_configured":"This sensor already has a CeilingSense entry."}}}
