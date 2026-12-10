@@ -1,4 +1,4 @@
-import "./cards.js";
+import {detectionFrame} from "./cards.js?v=0.2.0";
 
 function el(tag,text) {
   const node=document.createElement(tag);
@@ -91,7 +91,14 @@ class CeilingSensePanel extends HTMLElement {
     route.href="/"+u.dashboard;route.hidden=true;
     dashboard.append(control("Create or open dashboard",async()=>{
       const ws=(type,extra={})=>this.ha.callWS({type,...extra});
-      const existing=(await ws("lovelace/dashboards/list")).some(d=>d.url_path===u.dashboard);
+      const dashboards=await ws("lovelace/dashboards/list");
+      for (const item of dashboards.filter(d=>d.title===u.name && d.show_in_sidebar && d.url_path!==u.dashboard)) {
+        const config=await ws("lovelace/config",{url_path:item.url_path});
+        if(config.views?.some(v=>v.cards?.some(c=>c.entry===u.id))) {
+          route.href="/"+item.url_path;route.hidden=false;message("Device dashboard ready.");return;
+        }
+      }
+      const existing=dashboards.some(d=>d.url_path===u.dashboard);
       if(!existing) {
         try {
           await ws("lovelace/dashboards/create",{url_path:u.dashboard,title:u.name,icon:"mdi:radar",show_in_sidebar:true,require_admin:false});
@@ -105,16 +112,7 @@ class CeilingSensePanel extends HTMLElement {
     }),document.createTextNode(" "),route);
     if(u.mapped) {
       const map=section("Detection zones");
-      const i=el("iframe");i.title="Device detection map and zone editor";
-      i.src="/ceilingsense-assets/map.html?radar="+(u.model.toLowerCase().includes("2460")?"ld2460":"ld2450")+"&still="+Number(["pair2450","pair2460","closetPair2450","closetPair2460"].includes(u.model));
-      i.onload=()=>{
-        if(this.current!==u.id || !i.contentWindow)return;
-        i.contentWindow.radarCall=(op,data)=> {
-          if(!["zones","zones/change"].includes(op))throw Error("Unsupported map operation.");
-          return this.call(op,u.id,data);
-        };
-      };
-      map.append(i);
+      map.append(detectionFrame(u, (op, data) => this.call(op, u.id, data)));
     }
     this.settings=el("ceilingsense-settings");this.settings.setConfig({entry:u.id});
     area.append(this.settings);this.settings.hass=this.ha;

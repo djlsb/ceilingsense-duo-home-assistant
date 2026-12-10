@@ -27,3 +27,19 @@ class CeilingSenseFlow(config_entries.ConfigFlow, domain="ceilingsense_duo"):
         schema = {vol.Required("device"): selector.DeviceSelector(selector.DeviceSelectorConfig(filter=[{"integration":"matter"},{"integration":"bthome"}]))}
         schema[vol.Optional("automation_helper")] = helper_picker
         return self.async_show_form(step_id="user", data_schema=vol.Schema(schema), errors=errors)
+
+    async def async_step_reconfigure(self, user_input=None):
+        entry = self._get_reconfigure_entry()
+        errors = {}
+        if user_input is not None:
+            helper = user_input.get("automation_helper")
+            if helper and self.hass.states.get(helper) is None:
+                errors["base"] = "missing_helper"
+            elif helper and any(e != entry and e.data.get("automation_helper") == helper
+                                for e in self._async_current_entries()):
+                errors["base"] = "used_helper"
+            else:
+                return self.async_update_reload_and_abort(entry, data_updates={"automation_helper": helper})
+        field = vol.Optional("automation_helper", description={"suggested_value": entry.data.get("automation_helper")})
+        picker = selector.EntitySelector(selector.EntitySelectorConfig(domain="input_boolean"))
+        return self.async_show_form(step_id="reconfigure", data_schema=vol.Schema({field: picker}), errors=errors)

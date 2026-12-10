@@ -15,13 +15,15 @@ from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from .floor_plan import FloorPlan
 from .runtime import Radar
+from . import radar2460
 
 DOMAIN = "ceilingsense_duo"
 ASSETS = "/ceilingsense-assets"
 DEFAULT = dict(mode="lights", enabled=False, lights=[], on_scene="", off_scene="", on_delay=0, off_delay=1,
                on_fade=0, off_fade=0, brightness=100, hold=0, revision="")
-MODELS = {"pair2450","pair2460","closetPir","closetStill","closet2450","closet2460","closetPair2450","closetPair2460"}
+MODELS = {"single2460","pair2450","pair2460","closetPir","closetStill","closet2450","closet2460","closetPair2450","closetPair2460"}
 
 def entities(hass, entry):
     return [x.entity_id for x in er.async_entries_for_device(er.async_get(hass), entry.data["device"]) if not x.disabled_by]
@@ -31,10 +33,12 @@ class Unit:
         self.hass,self.entry,self.radar = hass,entry,radar
         self.pending=None
         self.last=None
+        self.zone_states = {}
         self.worker=None
         self.raw_presence=None
         self.lock=asyncio.Lock()
         self.dashboard_lock=asyncio.Lock()
+        self.floor_plan=FloorPlan(hass.config.path(".storage", "ceilingsense-floor-plan-"+entry.entry_id))
         if entry.data.get("host"):
             radar.configure(entry.data["host"],entry.data["key"])
 
@@ -125,6 +129,14 @@ class Unit:
                 self.radar.zones.hold_seconds=self.prefs["hold"]
                 await self.hass.async_add_executor_job(self.radar.zones.observe,frame,monotonic())
                 state=self.radar.zones.snapshot()
+                active_ids = set(state["active"])
+                zone_states = {
+                    zone["id"]: (zone["name"], zone["id"] in active_ids if state["online"] else None)
+                    for zone in state["zones"]
+                }
+                if zone_states != self.zone_states:
+                    self.zone_states = zone_states
+                    async_dispatcher_send(self.hass, f"{DOMAIN}_zones_{self.entry.entry_id}")
                 active=any(z["lights"] and z["id"] in state["active"] for z in state["zones"]) if frame and state["online"] else None
             else:
                 active=self.native_presence()
@@ -135,9 +147,9 @@ async def async_setup(hass,config):
     hass.data[DOMAIN]={}
     await hass.http.async_register_static_paths([StaticPathConfig(ASSETS,str(Path(__file__).parent/"www"),False)])
     await panel_custom.async_register_panel(hass,webcomponent_name="csd-panel",frontend_url_path="ceilingsense-setup",
-        sidebar_title="CeilingSense",sidebar_icon="mdi:radar",module_url=ASSETS+"/panel.js",require_admin=True)
+        sidebar_title="CeilingSense",sidebar_icon="mdi:radar",module_url=ASSETS+"/panel.js?v=0.2.0",require_admin=True)
     from homeassistant.components.frontend import add_extra_js_url
-    add_extra_js_url(hass,ASSETS+"/cards.js")
+    add_extra_js_url(hass,ASSETS+"/cards.js?v=0.2.0")
     websocket_api.async_register_command(hass,command)
     return True
 
@@ -149,16 +161,21 @@ async def async_setup_entry(hass,entry):
     if helper := entry.data.get("automation_helper"):
         entry.async_on_unload(async_track_state_change_event(hass, [helper], unit.enabled_changed))
     unit.worker=entry.async_create_background_task(hass,unit.monitor(),"CeilingSense occupancy")
-    await hass.config_entries.async_forward_entry_setups(entry,["sensor","switch"])
+    await hass.config_entries.async_forward_entry_setups(entry,["sensor","switch","binary_sensor"])
     return True
 
 async def async_unload_entry(hass,entry):
-    if not await hass.config_entries.async_unload_platforms(entry,["sensor","switch"]):return False
+    if not await hass.config_entries.async_unload_platforms(entry,["sensor","switch","binary_sensor"]):return False
     unit=hass.data[DOMAIN].pop(entry.entry_id)
     unit.cancel()
     unit.worker.cancel()
     with contextlib.suppress(asyncio.CancelledError): await unit.worker
     return True
+
+async def async_remove_entry(hass, entry):
+    path = Path(hass.config.path(".storage", "ceilingsense-floor-plan-"+entry.entry_id))
+    await hass.async_add_executor_job(path.unlink, True)
+
 
 def dashboard_path(unit):
     return "ceilingsense-" + unit.entry.entry_id.lower()
@@ -181,6 +198,8 @@ async def seed_dashboard(unit):
             cards = [{"type": "custom:ceilingsense-readings", "entry": unit.entry.entry_id,
                       "device": unit.entry.data["device"], "title": title,
                       "entities": entities(unit.hass, unit.entry)}]
+            if unit.mapped:
+                cards.append({"type": "custom:ceilingsense-detection-map", "entry": unit.entry.entry_id})
             if unit.automation_entity:
                 cards.insert(0, {"type": "tile", "entity": unit.automation_entity, "name": "Presence lighting",
                                  "tap_action": {"action": "toggle"}})
@@ -261,10 +280,20 @@ async def command(hass,connection,msg):
                 for sensor in getattr(unit,"calibrated",[]):sensor.async_write_ha_state()
                 result=offsets
             elif op=="zones":result=unit.radar.zones.snapshot()
+            elif op=="floor-plan" and unit.mapped:
+                result=await hass.async_add_executor_job(unit.floor_plan.read)
+            elif op=="floor-plan/change" and unit.mapped:
+                min_y = -6000 if "2460" in unit.entry.data["model"] else 0
+                result=await hass.async_add_executor_job(unit.floor_plan.change, data, min_y)
             elif op=="zones/change" and unit.mapped:
                 if unit.entry.data.get("model","").lower().find("2460")<0 and data.get("rect") and data["rect"][1]<0:raise ValueError("LD2450 forward range starts at zero")
                 await hass.async_add_executor_job(unit.radar.zones.change,data)
                 result=unit.radar.zones.snapshot()
+            elif op=="ld2460" and hasattr(unit.radar,"cipher"):
+                if unit.entry.data.get("model") not in {"single2460","pair2460","closet2460","closetPair2460"}:
+                    raise ValueError("This sensor profile has no LD2460.")
+                async with unit.lock:
+                    result=await hass.async_add_executor_job(radar2460.execute,unit.radar.exchange,data)
             elif op in ("stationary","hardware") and hasattr(unit.radar,"cipher"):
                 model=unit.entry.data.get("model")
                 allowed=({"pair2450","pair2460","closetStill","closetPair2450","closetPair2460"}

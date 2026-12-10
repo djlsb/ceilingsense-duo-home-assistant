@@ -4,16 +4,78 @@
 <style>
 :root{font:16px/1.45 system-ui,sans-serif;color:#edf5f1;background:#101b20;color-scheme:dark}*{box-sizing:border-box}body{margin:0}main{max-width:760px;margin:auto;padding:16px 16px max(28px,env(safe-area-inset-bottom))}h1{font-size:clamp(1.6rem,5vw,2.1rem);letter-spacing:-.04em;margin:0}p{margin:.4rem 0;color:#bfd1d0}.status{display:flex;align-items:center;gap:.5rem;margin:.3rem 0 1rem}.dot{width:10px;height:10px;border-radius:50%;background:#c29a63}.online{background:#87dfc8}section{background:#192a30;border-radius:14px;padding:14px;margin:.75rem 0}h2{font-size:1.14rem;margin:0}.buttons,.legend,.facts{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:10px}button,input{font:inherit}button{border:0;border-radius:9px;padding:11px 16px;min-height:46px;background:#a1e8d1;color:#123a30;font-weight:650;cursor:pointer}button.secondary{background:#30484e;color:#e4efed}button:disabled{opacity:.42;cursor:default}.facts{justify-content:space-between;font-size:.9rem;color:#d5e4e1}.legend{font-size:.79rem;color:#c2d3d3}.legend span{display:flex;align-items:center;gap:5px}.swatch{width:18px;height:3px;background:#75dfbd}.amber{background:#ffc577}.excluded{background:#f79aa8}.point{background:white;border-radius:50%;width:8px;height:8px}svg{width:100%;display:block;background:#122127;border-radius:8px;touch-action:manipulation}svg text{font:14px system-ui;fill:#aabfc0}#status,#message{min-height:1.45em}#message{font-weight:550;color:#ffda9f}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}input{width:100%;padding:8px;border:1px solid #607d80;border-radius:6px;background:#15252a}label{font-size:.83rem;color:#c5d8d6}details{margin:1rem 0}summary{cursor:pointer;min-height:42px}small{color:#b5ccca}button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #ffc577;outline-offset:3px}
 [hidden]{display:none!important}.row{padding:10px 0;border-bottom:1px solid #395055;display:flex;align-items:center;gap:6px}.row strong{flex:1;min-width:0;overflow-wrap:anywhere}.row small{display:block;font-weight:450}.row button{padding:10px;font-size:.88rem}.check{display:flex;align-items:center;gap:10px;font-size:1rem;margin:10px 0}.check input{width:20px;height:20px}a{color:#a1e8d1}#name{margin-top:4px}#editor h2{margin-bottom:8px}
-</style></head><body><main>
+
+#plan-controls{background:#192a30;border-radius:14px;padding:10px 14px}#plan-controls summary{min-height:36px;padding:6px 0}#plan-file{display:block;margin-top:5px}
+#plan-editor{min-width:0;margin:14px 0 0;padding:10px;border:1px solid #536c70;border-radius:8px}#plan-editor legend{padding:0 4px}
+#plan-picker{max-height:380px;cursor:crosshair;margin:8px 0}#plan-editor button[aria-pressed="true"]{outline:2px solid #ffc577;outline-offset:-2px}
+#plan-editor select{display:block;font:inherit;width:100%;padding:8px;margin:4px 0 10px;border:1px solid #607d80;border-radius:6px;background:#15252a}
+.plan-reference{display:flex;gap:12px;align-items:center}.plan-reference svg{flex:0 0 112px;width:112px}.plan-reference text{fill:#ffc577}.plan-marker-labels text{fill:#241b0d;font-weight:700}
+#plan-message:empty{display:none}#plan-message{color:#ffda9f}
+</style></head><body data-radar-bridge><main>
 <h1>Detection map</h1><div class="status"><i id="dot" class="dot"></i><span id="status">Connecting to the radar…</span></div>
 <svg id="map" viewBox="0 0 500 281" role="img" aria-label="Radar positions in metres. Tap two opposite corners to draw manually.">
-<defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M-2 2L2 -2M0 8L8 0M6 10L10 6" stroke="#f79aa8" stroke-opacity=".45"/></pattern><pattern id="grid" x="34" y="10" width="37" height="37" patternUnits="userSpaceOnUse"><path d="M37 0H0V37" fill="none" stroke="#496168" stroke-width="1"/></pattern></defs>
-<rect x="34" y="10" width="444" height="222" fill="url(#grid)" stroke="#536c70"/><g id="labels"></g>
+<defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M-2 2L2 -2M0 8L8 0M6 10L10 6" stroke="#f79aa8" stroke-opacity=".45"/></pattern><clipPath id="plan-clip"><rect x="34" y="10" width="444" height="222"/></clipPath><pattern id="grid" x="34" y="10" width="37" height="37" patternUnits="userSpaceOnUse"><path id="plan-grid" d="M37 0H0V37" fill="none" stroke="#496168" stroke-width="1"/></pattern></defs>
+<g clip-path="url(#plan-clip)" pointer-events="none"><image id="plan-backdrop" opacity=".60" visibility="hidden"/></g>
+<rect id="radar-plot" x="34" y="10" width="444" height="222" fill="url(#grid)" stroke="#536c70"/><g id="labels"></g>
 <g id="stored"></g>
 <rect id="preview" fill="#ffc577" fill-opacity=".14" stroke="#ffc577" stroke-dasharray="6 4" stroke-width="2" visibility="hidden"/>
 <g id="dots"></g><circle id="pin" r="5" fill="#ffc577" visibility="hidden"/><path d="M256 225l-6 10h12z" fill="#e1ebe8"/></svg>
 <div class="legend"><span><i class="swatch"></i>Detection</span><span><i class="swatch excluded"></i>Excluded</span><span><i class="swatch amber"></i>Preview</span><span><i class="point"></i>Tracked target</span></div>
 <div class="facts"><span id="presence">Occupancy · —</span><span id="still">LD2410C · —</span></div>
+<details id="plan-controls">
+<summary>Floor plan overlay</summary>
+<p>Upload a floor plan and align it to a saved zone or three radar landmarks.</p>
+<label>Choose a JPEG, PNG or WebP<input id="plan-file" type="file" accept="image/jpeg,image/png,image/webp" disabled></label>
+<label class="check" id="plan-show-label" hidden><input id="plan-show" type="checkbox" checked>Show plan on the map</label>
+<div class="buttons"><button id="plan-edit" class="secondary" hidden>Edit alignment</button><button id="plan-remove" class="secondary" hidden>Remove plan</button></div>
+<fieldset id="plan-editor" hidden>
+<legend>Align the floor plan</legend>
+<label>Alignment method<select id="plan-mode">
+<option value="zone">Match a detection zone</option>
+<option value="landmark">Match three radar landmarks</option>
+</select></label>
+<div id="plan-zone-controls" hidden>
+<label>Detection zone to match<select id="plan-zone"></select></label>
+<div class="plan-reference">
+<svg viewBox="0 0 112 70" role="img" aria-label="Radar zone corner 1 lower left, corner 2 lower right, corner 3 upper left">
+<rect x="18" y="16" width="76" height="40" rx="2" fill="#173841" stroke="#75dfbd" stroke-width="2"/>
+<g fill="#101b20" stroke="#ffc577" stroke-width="1.5"><circle cx="18" cy="56" r="10"/><circle cx="94" cy="56" r="10"/><circle cx="18" cy="16" r="10"/></g>
+<g fill="#ffc577" text-anchor="middle"><text x="18" y="61">1</text><text x="94" y="61">2</text><text x="18" y="21">3</text></g></svg>
+<p>Match these three radar-map corners to the same corners on your plan. Use points well apart, along two different edges.</p>
+</div>
+<div class="buttons">
+<button id="plan-lower-left-pick" class="secondary">1 · Lower left</button>
+<button id="plan-lower-right-pick" class="secondary">2 · Lower right</button>
+<button id="plan-upper-left-pick" class="secondary">3 · Upper left</button>
+</div></div>
+<div id="plan-landmark-picks">
+<p>Choose three recognizable spots on the floor, at least 0.5 m apart and forming a triangle. Pair each spot with a radar reading.</p>
+<div class="buttons">
+<button id="plan-landmark-1-pick" class="secondary">1 · Landmark</button>
+<button id="plan-landmark-2-pick" class="secondary">2 · Landmark</button>
+<button id="plan-landmark-3-pick" class="secondary">3 · Landmark</button>
+</div></div>
+<p id="plan-instructions"></p>
+<svg id="plan-picker" role="img" aria-label="Floor plan for marking reference points">
+<image id="plan-image"/>
+<polygon id="plan-outline" fill="#75dfbd" fill-opacity=".16" stroke="#ffc577" vector-effect="non-scaling-stroke" stroke-width="2"/>
+<g fill="#ffc577" stroke="#332b19" vector-effect="non-scaling-stroke" stroke-width="2"><circle id="plan-lower-left-pin"/><circle id="plan-lower-right-pin"/><circle id="plan-upper-left-pin"/></g>
+<g class="plan-markers" fill="#ffc577" stroke="#332b19" vector-effect="non-scaling-stroke" stroke-width="2">
+<circle id="plan-landmark-1-pin"/><circle id="plan-landmark-2-pin"/><circle id="plan-landmark-3-pin"/>
+</g>
+<g class="plan-marker-labels" text-anchor="middle" dominant-baseline="central"><text id="plan-landmark-1-label">1</text><text id="plan-landmark-2-label">2</text><text id="plan-landmark-3-label">3</text></g>
+</svg>
+<div id="plan-landmark-controls"><p id="plan-measurement-label"></p>
+<p>Stand on the selected mark until the radar sees one steady target, or enter its X and Y from the radar map.</p>
+<div class="fields">
+<label>Landmark X (m)<input id="plan-x" type="number" min="-6" max="6" step="any" inputmode="decimal"></label>
+<label>Landmark Y (m)<input id="plan-y" type="number" max="6" step="any" inputmode="decimal"></label>
+</div>
+<button id="plan-capture" class="secondary" disabled>Capture tracked position</button><p id="plan-check" role="status"></p></div>
+<div class="buttons"><button id="plan-preview-alignment" class="secondary" disabled>Preview on map</button><button id="plan-save" disabled>Save floor plan</button><button id="plan-cancel" class="secondary">Cancel</button></div>
+</fieldset>
+<p id="plan-message" role="status"></p>
+</details>
 <section><h2>Detection zones</h2><div id="list"></div><div class="buttons"><button id="add" disabled>Add detection zone</button></div></section>
 <section><h2>Exclusion zones</h2><p>Ignore targets in these areas, even where they overlap a detection zone. Other targets can still turn on the lights.</p><div id="exclusionList"></div><div class="buttons"><button id="addExclusion" class="secondary" disabled>Add exclusion zone</button></div></section>
 <section id="editor" hidden><h2 id="step"></h2><label>Zone name<input id="name" maxlength="40" autocomplete="off"></label>
@@ -24,20 +86,25 @@
 <label>Near Y<input id="y1" type="number" step=".01"></label><label>Far Y<input id="y2" type="number" step=".01"></label></div></details></section>
 <section id="deleteBox" hidden><h2 id="delTitle"></h2><p id="deleteHint"></p><div class="buttons"><button id="confirmDelete">Delete zone</button><button id="keep" class="secondary">Keep zone</button></div></section>
 <div id="message" role="status"></div>
-</main><script>
-'use strict';
+</main><script type="module">
+import {setupFloorPlan} from "./floor-plan.js";
 const $=id=>document.getElementById(id),fields=['x1','y1','x2','y2'].map($);
 const colors=['#75dfbd','#77bfff','#dca9fb','#f1b695','#b6ce86','#f49db6'];
 const circular=new URLSearchParams(location.search).get('radar')==='ld2460';
-const minY=circular?-6000:0, originY=circular?121:232, yScale=circular ? .0185 : .037;
+const minY=circular?-6000:0, originY=232, yScale=.037;
 const px=x=>256+.037*x,py=y=>originY-yScale*y;
-if(circular)document.querySelector('#map > path').setAttribute('d','M256 115l-6 10h12z');
+const plotBottom=py(minY);
+if(circular){
+ $('map').setAttribute('viewBox','0 0 500 503');
+ $('radar-plot').setAttribute('height',plotBottom-10);
+ $('plan-clip').firstElementChild.setAttribute('height',plotBottom-10);
+}
 let state={},edit=null,deleting=null,first=null,draft=null,samples=[],lastSeq=null,pending=false,reading=false;
 function msg(text){$('message').textContent=text}
 function valid(r){return r?.length===4&&r.every(Number.isInteger)&&-6000<=r[0]&&r[0]<r[2]&&r[2]<=6000&&minY<=r[1]&&r[1]<r[3]&&r[3]<=6000}
 function shape(tag,attrs,parent){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);parent.append(e);return e}
 function rect(e,r){e.setAttribute('visibility',valid(r)?'visible':'hidden');if(valid(r))for(const [k,v] of Object.entries({x:px(r[0]),y:py(r[3]),width:(r[2]-r[0])*.037,height:(r[3]-r[1])*yScale}))e.setAttribute(k,v)}
-for(let n=-6;n<=6;n+=2)shape('text',{x:px(n*1000),y:255,'text-anchor':'middle'},$('labels')).textContent=n+'m';
+for(let n=-6;n<=6;n+=2)shape('text',{x:px(n*1000),y:plotBottom+23,'text-anchor':'middle'},$('labels')).textContent=n+'m';
 for(let n=minY/1000;n<=6;n+=2)shape('text',{x:29,y:py(n*1000)+5,'text-anchor':'end'},$('labels')).textContent=n+'m';
 function coords(r){fields.forEach((f,i)=>f.value=valid(r)?r[i]/1000:'')}
 function button(text,action,label){const b=document.createElement('button');b.className='secondary';b.textContent=text;b.setAttribute('aria-label',label);b.onclick=action;return b}
@@ -94,18 +161,20 @@ function render(){
 }
 $('add').onclick=()=>openEditor(null,'detection');$('addExclusion').onclick=()=>openEditor(null,'exclusion');$('cancel').onclick=$('keep').onclick=closeEditor;
 $('capture').onclick=()=>mark(stable());$('name').oninput=render;
-$('map').onclick=e=>{if(!edit||pending)return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('map').getScreenCTM().inverse());if(p.x>=34&&p.x<=478&&p.y>=10&&p.y<=232)mark([Math.round((p.x-256)/.037/50)*50,Math.round((originY-p.y)/yScale/50)*50])};
+$('map').onclick=e=>{if(!edit||pending)return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('map').getScreenCTM().inverse());if(p.x>=34&&p.x<=478&&p.y>=10&&p.y<=plotBottom)mark([Math.round((p.x-256)/.037/50)*50,Math.round((originY-p.y)/yScale/50)*50])};
 for(const f of fields)f.oninput=()=>{first=null;draft=fields.map(v=>v.value===''?NaN:Math.round(Number(v.value)*1000));render()};
 async function api(url,opts) {
  if(!window.radarCall) throw Error("Waiting for Home Assistant");
  return window.radarCall(url,opts ? JSON.parse(opts.body) : {});
 }
-function accept(s){state=s;if(!s.online||s.targets.length!==1)samples=[];else if(s.seq!==lastSeq){if(lastSeq!==null&&s.seq-lastSeq>2)samples=[];samples.push(s.targets[0]);samples=samples.slice(-3)}lastSeq=s.seq;render()}
+function accept(s){state=s;if(!s.online||s.targets.length!==1)samples=[];else if(s.seq!==lastSeq){if(lastSeq!==null&&s.seq-lastSeq>2)samples=[];samples.push(s.targets[0]);samples=samples.slice(-3)}lastSeq=s.seq;render();notifySample()}
 let generation=0;
-async function poll(){if(pending||reading||document.hidden)return;const g=generation;reading=true;try{const s=await api('zones');if(g===generation)accept(s)}catch{if(g===generation){state.online=false;samples=[];render()}}finally{reading=false}}
+async function poll(){if(pending||reading||document.hidden)return;const g=generation;reading=true;try{const s=await api('zones');if(g===generation)accept(s)}catch{if(g===generation){state.online=false;samples=[];render();notifySample()}}finally{reading=false}}
 async function change(body){if(pending)return;pending=true;generation++;render();try{const s=await api('zones/change',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});edit=deleting=first=draft=null;accept(s);msg(body.action==='delete'?'Zone deleted.':'Zone saved in Home Assistant.')}
  catch(e){msg(e.message)}finally{pending=false;render();poll()}}
 $('save').onclick=()=>change({...edit,action:'save',rect:draft,name:$('name').value.trim(),lights:$('lights').checked});
 $('confirmDelete').onclick=()=>change({id:deleting.id,kind:deleting.kind,revision:deleting.revision,action:'delete'});
-document.addEventListener('visibilitychange',()=>{samples=[];if(!document.hidden)poll()});setInterval(poll,300);render();poll();
+const notifySample=()=>$('map').dispatchEvent(new Event('radar-sample'));
+setupFloorPlan({map:$('map'),api,px,py,minY,stable,getZones:()=>state.zones??[]});
+document.addEventListener('visibilitychange',()=>{samples=[];notifySample();if(!document.hidden)poll()});setInterval(poll,300);render();poll();
 </script></body></html>

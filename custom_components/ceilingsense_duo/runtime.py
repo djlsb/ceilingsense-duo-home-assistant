@@ -28,7 +28,7 @@ class Radar:
             family = socket.AF_INET6 if self.host.version == 6 else socket.AF_INET
             with socket.socket(family, socket.SOCK_DGRAM) as sock:
                 sock.connect((str(self.host), 49371))
-                sock.settimeout(2.2 if command.startswith(("hw ", "hs ")) else .8)
+                sock.settimeout(4.5 if command.startswith("h6 ") else 2.2 if command.startswith(("hw ", "hs ")) else .8)
                 nonce = secrets.token_bytes(12)
                 sock.send(nonce + self.cipher.encrypt(nonce,command.encode(),b"hallway-request-v1"))
                 data = sock.recv(512)

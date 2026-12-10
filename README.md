@@ -20,6 +20,28 @@ Administrators use **CeilingSense** in the sidebar to choose a device, link its 
 
 The corrected temperature and illuminance sensors attach to the selected native device. The original readings remain available. Enter a temperature correction in degrees Celsius or a light correction in lux. If the native reading is unavailable, the corrected reading also becomes unavailable.
 
+## Floor plan overlay
+
+Open the linked tracking radar’s detection map and expand **Floor plan overlay**. Upload a JPEG, PNG or WebP image of the room or floor.
+
+- With a saved detection zone, choose **Match a detection zone** and tap the three corresponding corners on the floor plan in the order shown. This keeps the plan aligned to the zone edges. Use a recognizable zone for this method.
+- To align before drawing zones, choose **Match three radar landmarks**. Choose three recognizable positions on the floor that form a triangle and are at least 0.5 m apart. Select each numbered landmark, mark its location on the plan and capture a steady radar track while standing there, or enter its radar X and Y coordinates in metres. Select **Preview on map** once all three points are paired.
+
+Preview the alignment and save it. Check a live target at a recognizable point before relying on the floor plan for placement. Repeat the alignment if the sensor moves or rotates.
+
+The saved plan is stored locally in Home Assistant for that sensor and is available to administrators. Detection zones, exclusions and live tracks use the same radar coordinates with the plan visible or hidden.
+
+New dashboards created after an IP-connected tracking radar is linked include the detection map. For an existing dashboard, keep using the setup panel or add this manual card with the same `entry` value as its CeilingSense readings card.
+
+```yaml
+type: custom:ceilingsense-detection-map
+entry: YOUR_CEILINGSENSE_CONFIG_ENTRY_ID
+```
+
 ## Validation
 
 The companion was exercised with synthetic devices in an isolated Home Assistant Core 2026.11.3 instance. Checks covered config-flow selection, duplicate prevention, access controls, temperature unit conversion, corrections on the original device, lighting actions against fixtures, and dashboard edits across repeated setup and entry reload. Frontend fixtures exercised device selection and radar-setting forms. Physical radar tuning, installed sensing coverage and real-device pairing still require a hardware test.
+
+## Single LD2460 build
+
+Follow the [illustrated wiring and setup guide](https://djlsbusa.com/smart-home/ceilingsense-duo/ld2460-60mm/). Pair the device, install this companion, then select the paired device in the CeilingSense setup panel. For a detection map, link the private Matter setup file and the sensor’s local address before creating the dashboard.

@@ -42,6 +42,22 @@ function button(text, action) {
   return element;
 }
 
+function displayReading(value, unit) {
+  const reading = Number(value);
+  if (value !== "" && Number.isFinite(reading)) {
+    if (unit === "°C" || unit === "°F") {
+      const celsius = unit === "°C" ? reading : (reading - 32) * 5 / 9;
+      return celsius.toFixed(1) + " °C / " + (celsius * 9 / 5 + 32).toFixed(1) + " °F";
+    }
+    const pascalsPerUnit = {Pa: 1, hPa: 100, mbar: 100, kPa: 1000, bar: 100000, psi: 6894.757293, inHg: 3386.389, mmHg: 133.322387};
+    if (Object.hasOwn(pascalsPerUnit, unit)) {
+      const pascals = reading * pascalsPerUnit[unit];
+      return (pascals / 6894.757293).toFixed(2) + " psi / " + (pascals / 3386.389).toFixed(2) + " inHg";
+    }
+  }
+  return [value, unit].filter(Boolean).join(" ");
+}
+
 class CeilingSenseReadings extends HTMLElement {
   constructor() { super(); this.attachShadow({mode:"open"}); }
   setConfig(config) {
@@ -64,7 +80,7 @@ class CeilingSenseReadings extends HTMLElement {
     readings.className = "values";
     for (const [name,value,unit] of states) {
       const row = node("div",name); row.className = "reading";
-      row.append(node("strong", [value, unit].filter(Boolean).join(" "))); readings.append(row);
+      row.append(node("strong", displayReading(value, unit))); readings.append(row);
     }
     card.append(node("h2",title || "CeilingSense Duo"),readings);
     if (!states.length) card.append(node("p","Waiting for device readings."));
@@ -76,6 +92,73 @@ class CeilingSenseReadings extends HTMLElement {
     this.shadowRoot.replaceChildren(style,card);
   }
   getCardSize() {return 4;}
+}
+
+export function detectionFrame(unit, call) {
+  const frame = node("iframe");
+  frame.title = "Device detection map and zone editor";
+  frame.style.cssText = "display:block;height:calc(100dvh - 68px);min-height:420px;width:100%;border:0";
+  const params = new URLSearchParams({
+    radar: unit.model.includes("2460") ? "ld2460" : "ld2450",
+    still: Number(["pair2450","pair2460","closetPair2450","closetPair2460"].includes(unit.model))
+  });
+  frame.onload = () => {
+    if (!frame.isConnected) return;
+    frame.contentWindow.radarCall = (op, data) => {
+      if (!["zones", "zones/change", "floor-plan", "floor-plan/change"].includes(op)) {
+        throw Error("Unsupported map operation.");
+      }
+      return call(op, data);
+    };
+    frame.contentWindow.dispatchEvent(new frame.contentWindow.Event("radar-ready"));
+  };
+  frame.src = "/ceilingsense-assets/map.html?" + params;
+  return frame;
+}
+
+class CeilingSenseDetectionMap extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({mode: "open"});
+  }
+
+  setConfig(config) {
+    if (!config.entry) throw Error("Set entry to the linked CeilingSense device.");
+    this.entry = config.entry;
+    this.showMap();
+  }
+
+  set hass(value) {
+    this.ha = value;
+    this.showMap();
+  }
+
+  showMap() {
+    if (!this.ha || !this.entry) return;
+    const admin = this.ha.user.is_admin;
+    const key = this.entry + "/" + admin;
+    if (this.mapKey === key) return;
+    this.mapKey = key;
+    this.shadowRoot.replaceChildren();
+    if (!admin) return;
+
+    const entry = this.entry;
+    const call = (op, data = {}) => this.ha.callWS({type: "ceilingsense_duo/control", op, entry, data});
+    const card = node("ha-card");
+    const status = node("p", "Loading the detection map…");
+    status.setAttribute("role", "status");
+    card.append(status);
+    this.shadowRoot.append(node("style", css), card);
+    call("info").then(unit => {
+      if (!this.shadowRoot.contains(card)) return;
+      if (unit.mapped) status.replaceWith(detectionFrame(unit, call));
+      else status.textContent = "Link an IP-connected tracking radar in CeilingSense setup to open its detection map.";
+    }).catch(error => {
+      status.textContent = error.message || "Could not load the detection map.";
+    });
+  }
+
+  getCardSize() {return 9;}
 }
 
 class CeilingSenseSettings extends HTMLElement {
@@ -168,11 +251,77 @@ class CeilingSenseSettings extends HTMLElement {
           info.offsets=result;el.value=result[kind];this.status.textContent="Calibration saved.";
         }));
       }
+      if(info.linked && ["single2460","pair2460","closet2460","closetPair2460"].includes(info.model))
+        {
+          controls.prepend(calibration);calibration.querySelector("h3").textContent="Room calibration";
+          lights.querySelector("h3").textContent="Room lighting";
+          const visibility=()=>{
+            fields.lights.parentElement.hidden=fields.mode.value!=="lights";
+            fields.brightness.parentElement.hidden=fields.mode.value!=="lights";
+            for(const key of ["on_scene","off_scene"])fields[key].parentElement.hidden=fields.mode.value!=="scenes";
+          };
+          fields.mode.addEventListener("change",visibility);visibility();
+          if(info.model==="single2460")fields.hold.parentElement.hidden=true;
+          controls.append(occupancy);
+          root.append(node("style",`:host{display:block;max-width:740px;margin:auto;padding:16px 12px 36px}
+            h3{font-size:1.16rem}section{padding:16px;margin-bottom:12px}input,select,button{color:inherit;min-height:44px;border:1px solid var(--divider-color);border-radius:8px;background:var(--primary-background-color);padding:6px 9px;box-sizing:border-box}
+            label[hidden]{display:none}fieldset{border:0;border-top:1px solid var(--divider-color);padding:12px 0;margin:12px 0}legend{font-weight:600}button{margin:3px}button:disabled{opacity:.5}`));
+          this.ld2460(section("LD2460 tracking radar"), action);
+        }
       if(info.linked && ["pair2450","closet2450","closetPair2450"].includes(info.model))
         this.hardware(section("LD2450 tracking radar"),"hardware",action);
       if(info.linked && ["pair2450","pair2460","closetStill","closetPair2450","closetPair2460"].includes(info.model))
         this.hardware(section("LD2410C presence radar"),"stationary",action);
     });
+  }
+  ld2460(box, action) {
+    const commands = [
+      ["version","Read firmware version"], ["mode","Read mounting mode"], ["geometry","Read side-mount height and tilt"],
+      ["sector","Read detection sector"], ["sensitivity","Read sensitivity (firmware dependent)"],
+      ["set-mode","Set mounting mode",["side","ceiling"]], ["set-reporting","Target reporting",["on","off"]],
+      ["set-geometry","Set side-mount geometry",["Height (cm)","Tilt (hundredths of a degree)"]],
+      ["set-sector","Set detection sector",["Distance (tenths of a meter)","Start (tenths of a degree)","End (tenths of a degree)"]],
+      ["set-sensitivity","Set sensitivity (firmware dependent)",["high","medium","low"]],
+      ["set-baud","Set radar baud",[9600,19200,38400,57600,115200,230400,256000,460800]],
+      ["sync","Find current radar baud"], ["restart","Restart radar"], ["factory-reset","Restore radar factory settings"]
+    ];
+    let revision;
+    const output=node("output");output.setAttribute("role","status");
+    const run=async(key,value)=>{
+      const reply=await this.call("ld2460",{action:key,value,revision});
+      revision=reply.revision;output.textContent=reply.message;return reply.message;
+    };
+    const groups=[
+      ["Installation",["mode","set-mode","geometry","set-geometry"]],
+      ["Detection range and sensitivity",["sector","set-sector","sensitivity","set-sensitivity"]],
+      ["Tracking",["set-reporting"]],
+      ["Firmware and maintenance",["version","sync","set-baud","restart","factory-reset"]]
+    ];
+    for(const [title,keys] of groups){
+      const group=node("fieldset");group.append(node("legend",title));box.append(group);
+      for(const key of keys){
+        const [,name,options]=commands.find(item=>item[0]===key);
+        const row=node("div");group.append(row);
+        const numeric=key==="set-sector"||key==="set-geometry";
+        let field;const numbers=[];
+        if(numeric)for(const caption of options){
+          const element=input("number","");element.step="1";element.required=true;
+          numbers.push(element);row.append(label(caption,element));
+        } else if(options){
+          field=choice(options.map(x=>[String(x),String(x)]),"");
+          const prompt=new Option("Choose a value","","",true);prompt.disabled=true;field.prepend(prompt);field.value="";
+          row.append(label(name,field));
+        }
+        row.append(action(options ? (key==="set-reporting"?"Apply target reporting":name) : name,async()=>{
+          if(numbers.some(el=>!el.reportValidity())||(field&&!field.value))return;
+          if(key==="factory-reset"&&!window.confirm("Restore LD2460 factory settings?"))return;
+          if(!revision && !["version","mode","geometry","sector","sensitivity","sync"].includes(key))await run("version");
+          await run(key,numeric?numbers.map(el=>el.valueAsNumber):key==="set-baud"?Number(field.value):field?.value);
+          row.append(output);
+        }));
+      }
+    }
+    box.append(output,node("p","Side-mount height and tilt apply in side mode. Radar firmware updates use the USB maintenance bridge and Hi-Link’s updater."));
   }
   hardware(box,op,action) {
     const summary=node("pre"), editor=node("div");
@@ -267,4 +416,5 @@ class CeilingSenseSettings extends HTMLElement {
   }
 }
 if(!customElements.get("ceilingsense-readings"))customElements.define("ceilingsense-readings",CeilingSenseReadings);
+if(!customElements.get("ceilingsense-detection-map"))customElements.define("ceilingsense-detection-map",CeilingSenseDetectionMap);
 if(!customElements.get("ceilingsense-settings"))customElements.define("ceilingsense-settings",CeilingSenseSettings);
